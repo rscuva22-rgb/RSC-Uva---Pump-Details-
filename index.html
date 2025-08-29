@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pump Management System - RSC (Uva)</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; padding: 0; background:#F5F5F5; color:#333; }
+  header { background:#FFFFFF; color:#333; padding:1rem; text-align:center; box-shadow: 0 2px 5px rgba(0,0,0,0.1); border-bottom:2px solid #CCC; }
+  .container { padding: 1rem; max-width:1200px; margin:auto; }
+  table { width: 100%; border-collapse: collapse; margin-top:1rem; background:#fff; border-radius:8px; overflow:hidden; box-shadow:0 4px 12px rgba(0,0,0,0.05); }
+  th, td { border: 1px solid #DDD; padding:0.75rem; text-align:center; color:#333; }
+  th { background:#EEE; color:#222; }
+  tr:hover { background:#F9F9F9; }
+  button { padding:0.5rem 1rem; margin:0.2rem; cursor:pointer; border:none; border-radius:5px; transition:0.3s; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+  button:hover { opacity:0.85; }
+  #addBtn { background:#4CAF50; color:white; }
+  #exportBtn { background:#FF9800; color:white; }
+  .modal { display:none; position:fixed; top:0; left:0;width:100%;height:100%;background:rgba(0,0,0,0.4); justify-content:center; align-items:center; z-index:1000; }
+  .modal.open { display:flex; }
+  .modal-content { background:#ffffff; padding:1.5rem; border-radius:12px; width:480px; max-width:95%; box-shadow:0 12px 25px rgba(0,0,0,0.15); color:#333; border-top:4px solid #4CAF50; }
+  .modal-content h3 { margin-top:0; text-align:center; color:#222; font-family:'Segoe UI', sans-serif; }
+  .modal-content input, .modal-content select, .modal-content textarea { width:100%; margin:0.3rem 0 1rem 0; padding:0.6rem; border:1px solid #CCC; border-radius:6px; background:#FAFAFA; color:#333; }
+  .modal-content label { font-weight:600; color:#222; }
+  .modal-content button { width:48%; font-weight:bold; }
+  .chart-container { max-width:450px; margin:2rem auto; background:#FFF; padding:1.5rem; border-radius:12px; box-shadow:0 6px 12px rgba(0,0,0,0.05); text-align:center; color:#333; }
+  .filters { display:flex; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; }
+  .filters input, .filters select { padding:0.5rem; border-radius:6px; border:1px solid #CCC; background:#fff; color:#333; }
+  footer { background:#FFFFFF; color:#333; padding:1rem; margin-top:2rem; text-align:center; font-size:0.95rem; line-height:1.5; box-shadow: 0 -2px 5px rgba(0,0,0,0.05); border-top:2px solid #CCC; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pump Management System - RSC (Uva)</h1>
+</header>
+<div class="container">
+  <div class="filters">
+    <button id="addBtn">Add New Pump</button>
+    <button id="exportBtn">Export CSV</button>
+    <input type="text" id="search" placeholder="Search Pump ID">
+    <select id="statusFilter">
+      <option value="">All Status</option>
+      <option value="Working">Working</option>
+      <option value="Not Working">Not Working</option>
+    </select>
+    <select id="regionFilter">
+      <option value="">All Regions</option>
+      <option value="Bandarawela">Bandarawela</option>
+      <option value="Monaragala">Monaragala</option>
+    </select>
+    <button id="clearFiltersBtn">Clear Filters</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Pump ID</th><th>Region</th><th>Pump Location</th><th>Head (m)</th><th>Capacity (m³/h)</th><th>Power (kW)</th><th>Status</th><th>Date of Commence</th><th>Contractor</th><th>Contact</th><th>Performance Curve</th><th>Remarks</th><th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="pumpTable"></tbody>
+  </table>
+
+  <div class="chart-container">
+    <canvas id="statusChart"></canvas>
+    <p id="workingPercent"></p>
+    <p id="notWorkingPercent"></p>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-content">
+    <h3 id="formTitle">Add Pump</h3>
+    <form id="form">
+      <input type="hidden" id="editIndex">
+      <input type="text" id="name" placeholder="Pump ID" required>
+      <select id="region" required>
+        <option value="Bandarawela">Bandarawela</option>
+        <option value="Monaragala">Monaragala</option>
+      </select>
+      <input type="text" id="location" placeholder="Pump Location" required>
+      <input type="number" id="head" placeholder="Head (m)" required>
+      <input type="number" id="capacity" placeholder="Capacity (m³/h)" required>
+      <input type="number" id="power" placeholder="Power (kW)" required>
+      <select id="status" required>
+        <option value="Working">Working</option>
+        <option value="Not Working">Not Working</option>
+      </select>
+      <label for="date">Date of Commence</label>
+      <input type="date" id="date" required>
+      <input type="text" id="contractor" placeholder="Contractor" required>
+      <input type="text" id="contact" placeholder="Contact" required>
+      <label for="curveFile">Performance Curve</label>
+      <input type="file" id="curveFile" accept="image/*,.pdf">
+      <textarea id="remark" placeholder="Add Remarks"></textarea>
+      <button type="submit" style="background:#4CAF50; color:white;">Save</button>
+      <button type="button" id="cancelBtn" style="background:#F44336; color:white;">Cancel</button>
+    </form>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const pumps = [];
+const form = document.getElementById('form');
+const modal = document.getElementById('modal');
+const pumpTable = document.getElementById('pumpTable');
+const addBtn = document.getElementById('addBtn');
+const cancelBtn = document.getElementById('cancelBtn');
+
+const ctx = document.getElementById('statusChart').getContext('2d');
+let statusChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+        labels: ['Working', 'Not Working'],
+        datasets: [{
+            label: 'Pump Status',
+            data: [0, 0],
+            backgroundColor: ['#4CAF50', '#F44336', '#FFC107', '#9C27B0', '#FF9800'],
+            borderWidth: 2,
+            borderColor: '#333'
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: { position: 'bottom', labels: { color:'#333', font: { weight:'bold' } } }
+        }
+    }
+});
+
+function updateChart() {
+    const workingCount = pumps.filter(p => p.status === 'Working').length;
+    const notWorkingCount = pumps.filter(p => p.status === 'Not Working').length;
+    statusChart.data.datasets[0].data = [workingCount, notWorkingCount];
+    statusChart.update();
+
+    const total = pumps.length || 1;
+    document.getElementById('workingPercent').textContent = `Working: ${((workingCount/total)*100).toFixed(1)}%`;
+    document.getElementById('notWorkingPercent').textContent = `Not Working: ${((notWorkingCount/total)*100).toFixed(1)}%`;
+}
+
+addBtn.addEventListener('click', () => { form.reset(); document.getElementById('editIndex').value = ''; modal.classList.add('open'); });
+cancelBtn.addEventListener('click', () => modal.classList.remove('open'));
+
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  const pumpData = {
+    name: document.getElementById('name').value,
+    region: document.getElementById('region').value,
+    location: document.getElementById('location').value,
+    head: document.getElementById('head').value,
+    capacity: document.getElementById('capacity').value,
+    power: document.getElementById('power').value,
+    status: document.getElementById('status').value,
+    date: document.getElementById('date').value,
+    contractor: document.getElementById('contractor').value,
+    contact: document.getElementById('contact').value,
+    curveFile: document.getElementById('curveFile').files[0] ? document.getElementById('curveFile').files[0].name : '',
+    remark: document.getElementById('remark').value
+  };
+
+  const editIndex = document.getElementById('editIndex').value;
+  if (editIndex === '') pumps.push(pumpData);
+  else pumps[editIndex] = pumpData;
+  modal.classList.remove('open');
+  renderTable();
+});
+
+function renderTable() {
+  pumpTable.innerHTML = '';
+  pumps.forEach((pump, index) => {
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td>${pump.name}</td>
+      <td>${pump.region}</td>
+      <td>${pump.location}</td>
+      <td>${pump.head}</td>
+      <td>${pump.capacity}</td>
+      <td>${pump.power}</td>
+      <td>${pump.status}</td>
+      <td>${pump.date}</td>
+      <td>${pump.contractor}</td>
+      <td>${pump.contact}</td>
+      <td>${pump.curveFile}</td>
+      <td>${pump.remark}</td>
+      <td>
+        <button onclick="editPump(${index})" style='background:#4CAF50; color:white;'>Edit</button>
+        <button onclick="deletePump(${index})" style='background:#FFC107; color:white;'>Delete</button>
+      </td>
+    `;
+    pumpTable.appendChild(row);
+  });
+  updateChart();
+}
+
+function editPump(index) {
+  const pump = pumps[index];
+  document.getElementById('editIndex').value = index;
+  document.getElementById('name').value = pump.name;
+  document.getElementById('region').value = pump.region;
+  document.getElementById('location').value = pump.location;
+  document.getElementById('head').value = pump.head;
+  document.getElementById('capacity').value = pump.capacity;
+  document.getElementById('power').value = pump.power;
+  document.getElementById('status').value = pump.status;
+  document.getElementById('date').value = pump.date;
+  document.getElementById('contractor').value = pump.contractor;
+  document.getElementById('contact').value = pump.contact;
+  document.getElementById('remark').value = pump.remark;
+  modal.classList.add('open');
+}
+
+function deletePump(index) {
+  pumps.splice(index, 1);
+  renderTable();
+}
+</script>
+<footer>
+  <p>Mechanical and Electrical Section, Regional Support Center (Uva), National Water Supply and Drainage Board of Sri Lanka, General Number : 055 2230934 Fax : 055 2222448, Email : rscuva22@gmail.com</p>
+</footer>
+</body>
+</html>
